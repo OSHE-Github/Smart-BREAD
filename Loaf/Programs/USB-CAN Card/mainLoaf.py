@@ -108,10 +108,3 @@ while True:
     recieved = can.recv(time);
     if recieved is not None:
         print("Recieved Data: " + bin((recieved.data[5] << 16) + (recieved.data[6] << 8) + recieved.data[7]))
-
-
-
-
-        
-
-    

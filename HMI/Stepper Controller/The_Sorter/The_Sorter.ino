@@ -19,6 +19,7 @@ uint8_t limits[4] = {0,0,0,0};
 uint8_t mToggles[4] = {0,0,0,0};
 uint8_t motionStates[4] = {1,1,1,1};
 uint8_t mTogCounts[4] = {0,0,0,0};
+uint8_t enables[4] = {10, 13, 18, 21};
 
 
 //Actuator settings

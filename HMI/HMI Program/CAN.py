@@ -1,4 +1,4 @@
-import queue
+import queue, threading
 import sys, time, array, cv2, numpy, threading
 sys.path.append('../../Loaf/Programs/USB-CAN Card')
 from mcp2515 import MCP2515, open_first_mcp2210
@@ -10,6 +10,7 @@ OSC_HZ = 16_000_000
 BITRATE = 500_000        # was 1 Mbps ("whichever worked") in mainLoaf.py
 CONVEYOR_ID = 0x12         # extended ID used by the old sendCANMessage()
 txBuf = array.array("B", [0,0,0,0,0,0,0,0])
+estopMonitor = 1
 
 can = None
 _queue = queue.Queue(maxsize=64)
@@ -54,6 +55,60 @@ def _worker():
         except Exception as e:
             print(f"Error sending CAN message: {e}")
 
+def decodeCAN(frame):
+
+    return pin, bulkPins, values, duty
+
+def readCAN():
+    frame = can.recv(1)
+    if frame is None:
+        return -1
+
+    return frame
+
+estop_monitor = threading.Event()
+estop_triggered = threading.Event()
+
+
+def pollESTOP() -> None:
+    while estop_monitor.is_set():
+        if can is None:
+            time.sleep(0.1)
+            continue
+
+        frame = can.recv(1)
+        if frame is None:
+            continue
+
+        if frame.can_id == 0x000:
+            estop_triggered.set()
+            break
+
+#Filter CAN for the frame we want
+def filterCAN(address):
+    estopMonitor = 0
+    frame = readCAN()
+
+    if frame == -1:
+        estopMonitor = 1
+        return -1
+
+    while frame.can_id != address:
+        #print(frame)
+        #ESTOP
+        if frame.can_id == 0x000:
+            estopMonitor = 1
+            return 999
+
+        frame = readCAN()
+        if frame == -1:
+            estopMonitor = 1
+            return -1
+
+    estopMonitor = 1
+    return frame
+
+#Power user class
 class Raw:
     def read(address, mode, pin, bulkPins):
 
@@ -125,29 +180,57 @@ class Raw:
 
         return 1
 
+#Output slice class
 class Write:
     def analog(address, pin, value):
         Raw.write(address, 0, pin, 0, value, 0)
+        frame = filterCAN(0x105)
+        print(frame)
+        return frame
+
 
     def digital(address, pin, value):
         Raw.write(address, 1, pin, 0, value, 0)
+        frame = filterCAN(0x105)
+        print(frame)
+        return frame
 
     def bulkDigi(address, pins, values):
         Raw.write(address, 2, 0, pins, values, 0)
+        frame = filterCAN(0x105)
+        print(frame)
+        return frame
 
     def pwm(address, pin, value, duty):
+        print(f"wrote {value}Hz")
         Raw.write(address, 3, pin, 0, value, duty)
+        frame = filterCAN(0x105)
+        print(frame)
+        return frame
 
+#Input slice class
 class Read:
     def analog(address, pin):
         Raw.read(address, 0, pin, 0)
+        frame = filterCAN(0x100)
+        print(frame)
+        return frame
+
 
     def digital(address, pin):
         Raw.read(address, 1, pin, 0)
+        frame = filterCAN(0x100)
+        print(frame)
+        return frame
 
     def bulkDigi(address, pins):
         Raw.read(address, 2, 0, pins)
+        frame = filterCAN(0x100)
+        print(frame)
+        return frame
 
     def pwm(address, pin, value):
         Raw.read(address, 3, pin, 0)
-
+        frame = filterCAN(0x100)
+        print(frame)
+        return frame
