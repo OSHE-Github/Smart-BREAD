@@ -1,0 +1,24 @@
+Part #,Description,Applicable footprints,Count,Per-unit cost,Total Cost,Notes
+DB25-SL-25,DB25 Connector,J1,1,1,1,
+TBL009-254-16GY-2GY,16 pin terminal block,"J3, J4, J5, J6",4,4.5,18,
+282834-2,2 pin screw terminal,J7,1,1.79,1.79,
+PJ-063AH,Barrel Jack,J2,1,1.52,1.52,
+PRPC008DAAN-RC,16 pin connector,VRM1,1,0.28,0.28,
+M20-9750246,2 pin connector,J8,1,0.1,0.1,
+RMCF1206FT20K0,20K Resistor 1206,R3,1,0.1,0.1,
+RNCP1206FTD10K0,10K Resistor 1206,"R1, R2",10,0.018,0.18,"Only need 2, 10 minimum order quantity cheaper"
+SWT0325-073016TSK,Reset Button,SW1,1,0.19,0.19,
+GMC31Y5V474Z50NT,0.47uF Capacitor,C1,1,0.24,0.24,
+,,,,Total,23.4,
+,,,,,,
+,,,,,,
+Part #,Description,Applicable footprints,Count,Per-unit cost,Total,Notes
+SC1632,Raspberry Pi Pico 2,A6,1,6,6,
+4609X-101-103LF,10KOhm 8 Resistor Array,RN1,1,0.39,0.39,
+RNCP1206FTD10K0,10K Resistor 1206,"R1, R2, R3, R4, R5, R6, R7, R8",10,0.018,0.18,"Only need 8, 10 minimum order quantity cheaper"
+282834-4,4 pin screw terminal,J7,1,5.32,5.32,
+282834-2,2 pin screw terminal,"SW1, SW2, SW3, SW4, J5, J6",6,1.79,10.74,
+DRV8825,DRV8825 Breakout Board,"A1, A2, A3, A4",1,9.99,9.99,Only need 4 of the boards
+B4B-XH-A,JST Connector 4 pin,"J1, J2, J3, J4",4,0.17,0.68,
+ESL107M050AGMAA,100uF Capacitor 8mm OD,"C1, C2, C3, C4",4,0.41,1.64,
+,,,,Total,28.94,

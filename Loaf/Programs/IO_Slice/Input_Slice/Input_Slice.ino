@@ -183,7 +183,6 @@ void readPWM(uint8_t pin){
 void setup() {
   //Serial monitor init
   Serial.begin(115200);
-  while(!Serial){}
 
   //SPI Config
   SPI.setRX(0);
@@ -323,18 +322,22 @@ void loop1(){
         switch(modeFlag){
             //Analog Case
             case 0:
+            dataSeg = readAnalog(pinNum);
             break;
 
             //Digital Case
             case 1:
+            dataSeg = readDigital(pinNum);
             break;
 
             //Bulk Digital Case
             case 2:
+            dataSeg = readManyDigital(bulkDigi);
             break;
 
             //PWM Case
             case 3:
+            readPWM(pinNum);
             break;
           }
         txBuffer[i] = canEncode(bulkDigi, pwmDuty, dataSeg);

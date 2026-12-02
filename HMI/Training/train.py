@@ -19,7 +19,7 @@ import numpy as np
 numEpochs = 100
 imgSize = 640
 batchSize = 16
-workerThreads = 16
+workerThreads = 8
 argCount = len(sys.argv) - 1
 
 #Time debugging stuff

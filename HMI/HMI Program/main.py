@@ -1,4 +1,4 @@
-import sys, time, array, cv2, numpy, threading
+import sys, time, array, cv2, numpy, threading, detect, asyncio
 from tkinter import font
 import pygame, gif_pygame
 import os, psutil
@@ -16,6 +16,14 @@ if timeDebug:
 multiThread = 0;
 threadLiving = array.array("b", [0,0,0,0])
 
+#Sorting vars
+sort = array.array("b", [0,0,0])
+sortMap = array.array("b", [4, 5, 6])
+heyimsortinere = 0
+sortStartTime = 0
+
+modelPath = ["models/MergedModelFP16.onnx"]
+
 #Init memory monitor
 memDebug = 1;
 memDebugLoop = 0;
@@ -31,12 +39,14 @@ def init():
     global clock, objects
     global screen, width, height
     global ButtonXScale, ButtonYScale, ButtonFontSize, bordWidth
-    global flagArr, convArr, constArr, numSorted, confirmArr, demoArr
-    global BG_COLOR, BORDER_COLOR, TEXT_FIELD_COLOR, WHITE, BLACK, RED, NORMAL_COLOR, HOVER_COLOR, PRESS_COLOR
+    global flagArr, convArr, constArr, numSorted, confirmArr
+    global BG_COLOR, BORDER_COLOR, TEXT_FIELD_COLOR, WHITE, BLACK, RED, GREEN, NORMAL_COLOR, HOVER_COLOR, PRESS_COLOR
 
     # Initialize Pygame
     pygame.init()
     CAN.init()
+    for i in range(3):
+        CAN.Write.digital(0x1A3, sortMap[i], 0)
 
     #Screen Vars
     clock = pygame.time.Clock()
@@ -59,11 +69,10 @@ def init():
     bordWidth = height/50
 
     #Arrays of bytes
-    flagArr = array.array("b", [0, 1, 0, 0, 0, 0, 0, 0]) #Boot, Home, Cam, Conveyor, Fault, Info, Confirm, Demo Flags in array form
-    convArr = array.array("b", [0, 0, 0]) #Speed, Measured Speed, Direction
+    flagArr = array.array("b", [0, 1, 0, 0, 0, 0, 0, 0, 0]) #Boot, Home, Cam, Conveyor, Fault, Info, Confirm, Demo, and Detector init Flags in array form
+    convArr = array.array("b", [100, 0, 0]) #Speed, Measured Speed, Direction
     confirmArr = array.array("b", [0,0]) #Confirm screen flag, left, right buttons
     constArr = array.array("b", [60]) #FPS
-    demoArr = array.array("b", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) # first 8 are digital 0 or 1, and last 8 are analog 0 to 3.3
 
     #Conveyor Vars
     numSorted = 0
@@ -75,6 +84,7 @@ def init():
     WHITE = (255, 255, 255)
     BLACK = (0,0,0)
     RED = (255,0,0)
+    GREEN = (0,0,255)
     NORMAL_COLOR = (117, 35, 0)
     HOVER_COLOR = (30, 100, 200)
     PRESS_COLOR = (0, 50, 75)
@@ -85,20 +95,36 @@ def init():
 
 def camInit():
     #Global var definitions
-    global cam
+    global cam, ret, frame
 
     #Camera setup
-    cam = cv2.VideoCapture(0)
-    if not cam.isOpened():
-        print("Error: Webcam could not be opened.")
-        sys.exit()
+    # 1. Force the V4L2 backend so OpenCV can directly control hardware exposure
+    cam = cv2.VideoCapture(4, cv2.CAP_V4L2)
 
-    cam.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    cam.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    # 2. Grab one frame first to start the camera hardware stream
+    cam.read()
+    time.sleep(0.1)
+
+    # 3. Switch from Auto Exposure (3) to Manual Exposure (1)
+    cam.set(cv2.CAP_PROP_AUTO_EXPOSURE, 1)
+
+    cam.set(cv2.CAP_PROP_EXPOSURE, 600)      # Push exposure higher
+    cam.set(cv2.CAP_PROP_GAIN, 120)          # Boost hardware sensor gain
+    cam.set(cv2.CAP_PROP_BRIGHTNESS, 150)
+
+    # 5. Flush 5 frames so the new manual exposure takes effect immediately
+    for _ in range(5):
+        cam.read()
+
+    # Verify what the driver actually accepted
+    print("Actual Auto Exposure:", cam.get(cv2.CAP_PROP_AUTO_EXPOSURE))
+    print("Actual Exposure Value:", cam.get(cv2.CAP_PROP_EXPOSURE))
 
     if(memDebug):
         rss_memory = process.memory_info().rss
         print(f"Camera started!  Memory Usage: {rss_memory / (1024**2):.2f} MB")
+
+    # ret, frame = cam.read()
 
 def graphicInit():
     #Global var init
@@ -204,16 +230,18 @@ def BootScreen(): #Screen elements for boot animation (As well as nessecary CAN 
 
     for event in pygame.event.get(): #Handle events relating to the boot screen, and only the boot screen
             if event.type == pygame.QUIT:
+                CAN.write(0x1A3, 3, 0, 0, 0, 128)
                 pygame.quit()
                 sys.exit()
     
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
+                    CAN.write(0x1A3, 3, 0, 0, 0, 128)
                     pygame.quit()
                     sys.exit()
 
 def HomeScreen(): #Screen for elements of the home screen
-    global flagArr
+    global flagArr, convArr, numSorted
 
     font = pygame.font.SysFont('Arial', 30)
     screen.fill(BG_COLOR)
@@ -223,6 +251,42 @@ def HomeScreen(): #Screen for elements of the home screen
     infoButton = screenElements.Button("Info", (int) (width/2 - ButtonXScale/2), (int) (height - ButtonYScale - ButtonYScale/3), ButtonXScale, ButtonYScale, ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
     demoButton = screenElements.Button("Demo", (int) (width/2 - ButtonXScale/2), (int) (height - 3 * ButtonYScale), ButtonXScale, ButtonYScale, ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
 
+    #Changing text update
+    font2 = pygame.font.SysFont('Arial', (int) (ButtonFontSize/2))
+    speedText = font2.render(f"{convArr[0]}%", True, BORDER_COLOR)
+    sortedCount = font2.render(f"{numSorted}", True, BORDER_COLOR)
+    tireLabel = font2.render("Tire Present", True, BORDER_COLOR)
+    boatLabel = font2.render("Boat Present", True, BORDER_COLOR)
+    cubeLabel = font2.render("Cube Present", True, BORDER_COLOR)
+
+    pygame.draw.rect(screen, TEXT_FIELD_COLOR, pygame.Rect(ssBoxX, boxY, boxWidth, boxHeight), border_radius=0) #Set speed box
+    pygame.draw.rect(screen, TEXT_FIELD_COLOR, pygame.Rect(osBoxX, boxY, boxWidth, boxHeight), border_radius=0) #Object count box
+
+    #Draw text onscreen
+    screen.blit(setSpeedLabel, (ssLabelX, ssLabelY))
+    screen.blit(objText, (osLabelX, osLabelY))
+    screen.blit(tireLabel, ((int) (width/2 - tireLabel.width/2), msLabelY))
+    screen.blit(boatLabel, ((int) (width/2 - boatLabel.width - tireLabel.width/1.5), msLabelY))
+    screen.blit(cubeLabel, ((int) (width/2 + tireLabel.width - tireLabel.width/4), msLabelY))
+
+    screen.blit(speedText, (ssBoxX + boxWidth/2 - speedText.width/2, boxY + speedText.height/6))
+    screen.blit(sortedCount, (osBoxX + boxWidth/2 - sortedCount.width/2, boxY + sortedCount.height/6))
+
+    if sort[0]:
+        pygame.draw.rect(screen, GREEN, pygame.Rect(msBoxX-int(boxWidth*1.5), boxY, boxWidth, boxHeight), border_radius=0)
+    else:
+        pygame.draw.rect(screen, RED, pygame.Rect(msBoxX-int(boxWidth*1.5), boxY, boxWidth, boxHeight), border_radius=0)
+
+    if sort[1]:
+        pygame.draw.rect(screen, GREEN, pygame.Rect(msBoxX, boxY, boxWidth, boxHeight), border_radius=0)
+    else:
+        pygame.draw.rect(screen, RED, pygame.Rect(msBoxX, boxY, boxWidth, boxHeight), border_radius=0)
+
+    if sort[2]:
+        pygame.draw.rect(screen, GREEN, pygame.Rect(msBoxX+int(boxWidth*1.5), boxY, boxWidth, boxHeight), border_radius=0)
+    else:
+        pygame.draw.rect(screen, RED, pygame.Rect(msBoxX+int(boxWidth*1.5), boxY, boxWidth, boxHeight), border_radius=0)
+
     cameraButton.update()
     conveyorButton.update()
     infoButton.update()
@@ -230,13 +294,11 @@ def HomeScreen(): #Screen for elements of the home screen
 
     for event in pygame.event.get(): #Handle events relating to the home screen, and only the home screen
         if event.type == pygame.QUIT:
-            pygame.quit()
-            sys.exit()
+            shutdown()
 
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
-                pygame.quit()
-                sys.exit()
+                shutdown()
 
         if cameraButton.handle_event(event):
             flagArr[2] = 1
@@ -267,9 +329,9 @@ def CamScreen(): #Screen for elements of the camera view screen
     drawBorders(screen, BORDER_COLOR, width, height, bordWidth)
 
     #Read and convert camera feed
-    ret, frame = cam.read()
-    if ret and frame is not None:
-        image = cv2topygame(frame)
+    if cam.isOpened():
+        if ret and frame is not None:
+            image = cv2topygame(dispFrame)
 
     #Display camera feed and other onscreen elements
     screen.blit(image, (((width-image.width)/2), ((height-image.height)/3)))
@@ -278,13 +340,11 @@ def CamScreen(): #Screen for elements of the camera view screen
     #Handle events relating to the home screen, and only the home screen
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
-            pygame.quit()
-            sys.exit()
+            shutdown()
 
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
-                pygame.quit()
-                sys.exit()
+                shutdown()
 
         if cameraButton.handle_event(event):
             flagArr[2] = 0
@@ -308,24 +368,24 @@ def ConveyorScreen(): #Screen for elements of the conveyor control screen
     #Define text to display
     font = pygame.font.SysFont('Arial', (int) (ButtonFontSize/2))
     speedText = font.render(f"{convArr[0]}%", True, BORDER_COLOR)
-    measSpeedText = font.render(f"{convArr[1]}%", True, BORDER_COLOR)
+    #measSpeedText = font.render(f"{convArr[1]}%", True, BORDER_COLOR)
     sortedCount = font.render(f"{numSorted}", True, BORDER_COLOR)
-    dirText = font.render(f"Direction: {'Left' if convArr[2] == 0 else 'Right'}", True, BORDER_COLOR)
+    #dirText = font.render(f"Direction: {'Left' if convArr[2] == 0 else 'Right'}", True, BORDER_COLOR)
 
     #Draw detail boxes onscreen
     pygame.draw.rect(screen, TEXT_FIELD_COLOR, pygame.Rect(ssBoxX, boxY, boxWidth, boxHeight), border_radius=0) #Set speed box
-    pygame.draw.rect(screen, TEXT_FIELD_COLOR, pygame.Rect(msBoxX, boxY, boxWidth, boxHeight), border_radius=0) #Meas speed box
+    #pygame.draw.rect(screen, TEXT_FIELD_COLOR, pygame.Rect(msBoxX, boxY, boxWidth, boxHeight), border_radius=0) #Meas speed box
     pygame.draw.rect(screen, TEXT_FIELD_COLOR, pygame.Rect(osBoxX, boxY, boxWidth, boxHeight), border_radius=0) #Object count box
 
     #Draw text onscreen
     screen.blit(setSpeedLabel, (ssLabelX, ssLabelY))
-    screen.blit(mesSpeedLabel, (msLabelX, msLabelY))
+    #screen.blit(mesSpeedLabel, (msLabelX, msLabelY))
     screen.blit(objText, (osLabelX, osLabelY))
-    screen.blit(dirText, (width/2 - dirText.width/2, boxY + boxHeight + dirText.height/6))
+    #screen.blit(dirText, (width/2 - dirText.width/2, boxY + boxHeight + dirText.height/6))
 
     #Draw changing text onscreen
     screen.blit(speedText, (ssBoxX + boxWidth/2 - speedText.width/2, boxY + speedText.height/6))
-    screen.blit(measSpeedText, (msBoxX + boxWidth/2 - measSpeedText.width/2, boxY + measSpeedText.height/6))
+    #screen.blit(measSpeedText, (msBoxX + boxWidth/2 - measSpeedText.width/2, boxY + measSpeedText.height/6))
     screen.blit(sortedCount, (osBoxX + boxWidth/2 - sortedCount.width/2, boxY + sortedCount.height/6))
 
     #Home button to go back to home menu
@@ -340,19 +400,19 @@ def ConveyorScreen(): #Screen for elements of the conveyor control screen
     #Event handlers for all of the buttons
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
-            pygame.quit()
-            sys.exit()
+            shutdown()
 
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
-                pygame.quit()
-                sys.exit()
+                shutdown()
 
         if addSpeedButton.handle_event(event):
-            convArr[0] = min(convArr[0] + 1, 100)
+            convArr[0] = min(convArr[0] + 10, 100)
+            CAN.Write.pwm(0x1A3, 0, convArr[0]*50, 128)
 
         if minusSpeedButton.handle_event(event):
-            convArr[0] = max(convArr[0] - 1, 0)
+            convArr[0] = max(convArr[0] - 10, 0)
+            CAN.Write.pwm(0x1A3, 0, convArr[0]*50, 128)
 
         if leftDirButton.handle_event(event):
             if convArr[2] == 1:
@@ -363,21 +423,21 @@ def ConveyorScreen(): #Screen for elements of the conveyor control screen
                 if convArr[2] == 0:
                     confirmArr[1] = 1
                     flagArr[6] = 1
-            #print(CAN.read(0x1A3, 0, 1, 0, 0))
+            #print(CAN.Read.analog(0x1A3, 0, 1, 0, 0))
 
         if homeButton.handle_event(event):
             flagArr[3] = 0
 
     #Draw the buttons to the screen
-    leftDirButton.draw(screen)
+    #leftDirButton.draw(screen)
     minusSpeedButton.draw(screen)
     addSpeedButton.draw(screen)
-    rightDirButton.draw(screen)
+    #rightDirButton.draw(screen)
     homeButton.draw(screen)
 
     #Load the OSHE logo to the bottom right of the screen
     screen.blit(osheLogo, (width - bordWidth - owidth*1.1, height - bordWidth - oheight*1.1))
-    bootAnim.render(screen, ((int) ((width-bootAnim.width)/2), (int) ((height-bootAnim.height)/3)))
+    #bootAnim.render(screen, ((int) ((width-bootAnim.width)/2), (int) ((height-bootAnim.height)/3)))
 
     #Update frame buffer
     pygame.display.update()
@@ -404,13 +464,11 @@ def ConfirmScreen(): #Screen for conveyor direction confirmation
     #Event handlers for all of the buttons
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
-            pygame.quit()
-            sys.exit()
+            shutdown()
     
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
-                pygame.quit()
-                sys.exit()
+                shutdown()
 
         if yConfButton.handle_event(event):
             if confirmArr[0] == 1:
@@ -445,13 +503,11 @@ def FaultScreen(): #Screen for elements of the fault screen
     
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
-            pygame.quit()
-            sys.exit()
+            shutdown()
 
     if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
-                pygame.quit()
-                sys.exit()
+                shutdown()
             
     #Update frame buffer        
     pygame.display.update()
@@ -479,13 +535,11 @@ def InfoScreen():
 
     for event in pygame.event.get(): #Handle events relating to the boot screen, and only the boot screen
             if event.type == pygame.QUIT:
-                pygame.quit()
-                sys.exit()
+                shutdown()
     
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    pygame.quit()
-                    sys.exit()
+                    shutdown()
 
             if homeButton.handle_event(event):
                 flagArr[5] = 0
@@ -496,170 +550,135 @@ def InfoScreen():
     pygame.display.update()
     clock.tick(constArr[0])
 
+demoArray = array.array("f", [0, 0, 0, 0, 0]) # analog read, analog write, digital read, pwm read
 def DemoScreen():
-    global flagArr
+    global flagArr, demoArray
     global numSorted
-    global demoArr
+    analogValue = 2048
+    smallfontSize = int(ButtonFontSize/2)
 
     #Draw background elements
     screen.fill(BG_COLOR)
 
     #Define text to display
     font = pygame.font.SysFont('Arial', (int) (ButtonFontSize/2))
-    d1t = font.render(f"{demoArr[0]}", True, BORDER_COLOR); d2t = font.render(f"{demoArr[1]}", True, BORDER_COLOR); d3t = font.render(f"{demoArr[2]}", True, BORDER_COLOR); d4t = font.render(f"{demoArr[3]}", True, BORDER_COLOR);
-    d5t = font.render(f"{demoArr[4]}", True, BORDER_COLOR); d6t = font.render(f"{demoArr[5]}", True, BORDER_COLOR); d7t = font.render(f"{demoArr[6]}", True, BORDER_COLOR); d8t = font.render(f"{demoArr[7]}", True, BORDER_COLOR);
-    a1t = font.render(f"{demoArr[8]/10}", True, BORDER_COLOR); a2t = font.render(f"{demoArr[9]/10}", True, BORDER_COLOR); a3t = font.render(f"{demoArr[10]/10}", True, BORDER_COLOR); a4t = font.render(f"{demoArr[11]/10}", True, BORDER_COLOR);
-    a5t = font.render(f"{demoArr[12]/10}", True, BORDER_COLOR); a6t = font.render(f"{demoArr[13]/10}", True, BORDER_COLOR); a7t = font.render(f"{demoArr[14]/10}", True, BORDER_COLOR); a8t = font.render(f"{demoArr[15]/10}", True, BORDER_COLOR);
+    analogReadText = font.render(f"{round(demoArray[0], 2)}V", True, BORDER_COLOR)
+    analogWriteText = font.render(f"{round(demoArray[1], 2)}V", True, BORDER_COLOR)
+    digitalReadText = font.render(f"{round(demoArray[2])}", True, BORDER_COLOR)
+    pwmReadText = font.render(f"Frequency: {round(demoArray[3])}Hz \nDuty cycle: {round(100.0*demoArray[4])}%", True, BORDER_COLOR)
 
-    #Draw buttons
-    d1b = screenElements.Button("Digital 1", (int) (0 + 0 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 4.25 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    d2b = screenElements.Button("Digital 2", (int) (0 + 1 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 4.25 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    d3b = screenElements.Button("Digital 3", (int) (0 + 2 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 4.25 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    d4b = screenElements.Button("Digital 4", (int) (0 + 3 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 4.25 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    
-    d5b = screenElements.Button("Digital 5", (int) (0 + 0 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 3 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    d6b = screenElements.Button("Digital 6", (int) (0 + 1 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 3 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    d7b = screenElements.Button("Digital 7", (int) (0 + 2 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 3 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    d8b = screenElements.Button("Digital 8", (int) (0 + 3 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 3 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-   
-    a1b = screenElements.Button("Analog 1", (int) (0 + 0 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 1.75 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    a2b = screenElements.Button("Analog 2", (int) (0 + 1 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 1.75 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    a3b = screenElements.Button("Analog 3", (int) (0 + 2 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 1.75 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    a4b = screenElements.Button("Analog 4", (int) (0 + 3 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - 1.75 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-   
-    a5b = screenElements.Button("Analog 5", (int) (0 + 0 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - .5 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    a6b = screenElements.Button("Analog 6", (int) (0 + 1 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - .5 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    a7b = screenElements.Button("Analog 7", (int) (0 + 2 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - .5 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    a8b = screenElements.Button("Analog 8", (int) (0 + 3 * ButtonXScale + 0.125 * ButtonXScale), (int) (height - .5 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.5), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
+    #Draw buttons# 
+    analogReadButton = screenElements.Button("Read Analog", (int) (1*ButtonXScale/3), (int) (height - 3 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.66), smallfontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
+    analogWriteButton = screenElements.Button("Write Analog", (int) (4*ButtonXScale/3), (int) (height - 3 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.66), smallfontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
 
-    homeButton = screenElements.Button("Home", (int) (width - 3*ButtonXScale), (int) (height - 5*ButtonYScale), 2*ButtonXScale, ButtonYScale/4, (int) (ButtonFontSize/2), WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
+    digitalReadButton = screenElements.Button("Read Digital", (int) (1*ButtonXScale/3), (int) (height - 1 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.66), smallfontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
+    pwmReadButton = screenElements.Button("Read PWM", (int) (4*ButtonXScale/3), (int) (height -  1 * ButtonYScale), ButtonXScale, (int) (ButtonYScale*0.66), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
+
+    homeButton = screenElements.Button("Home", (int) (width/2 - ButtonXScale), (int) (height - 5 * ButtonYScale), 2*ButtonXScale, ButtonYScale/4, smallfontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
 
     #Draw changing text onscreen
-    screen.blit(d1t, ((int) (0 * ButtonXScale + 0.5 * ButtonXScale - d1t.width/2), (int) (height - 4.5 * ButtonYScale - d1t.height/2)))
-    screen.blit(d2t, ((int) (1 * ButtonXScale + 0.5 * ButtonXScale - d2t.width/2), (int) (height - 4.5 * ButtonYScale - d2t.height/2)))
-    screen.blit(d3t, ((int) (2 * ButtonXScale + 0.5 * ButtonXScale - d3t.width/2), (int) (height - 4.5 * ButtonYScale - d3t.height/2)))
-    screen.blit(d4t, ((int) (3 * ButtonXScale + 0.5 * ButtonXScale - d4t.width/2), (int) (height - 4.5 * ButtonYScale - d4t.height/2)))
-    screen.blit(d5t, ((int) (0 * ButtonXScale + 0.5 * ButtonXScale - d5t.width/2), (int) (height - 3.25 * ButtonYScale - d5t.height/2)))
-    screen.blit(d6t, ((int) (1 * ButtonXScale + 0.5 * ButtonXScale - d6t.width/2), (int) (height - 3.25 * ButtonYScale - d6t.height/2)))
-    screen.blit(d7t, ((int) (2 * ButtonXScale + 0.5 * ButtonXScale - d7t.width/2), (int) (height - 3.25 * ButtonYScale - d7t.height/2)))
-    screen.blit(d8t, ((int) (3 * ButtonXScale + 0.5 * ButtonXScale - d8t.width/2), (int) (height - 3.25 * ButtonYScale - d8t.height/2)))
-    screen.blit(a1t, ((int) (0 * ButtonXScale + 0.5 * ButtonXScale - a1t.width/2), (int) (height - 2 * ButtonYScale - a1t.height/2)))
-    screen.blit(a2t, ((int) (1 * ButtonXScale + 0.5 * ButtonXScale - a2t.width/2), (int) (height - 2 * ButtonYScale - a2t.height/2)))
-    screen.blit(a3t, ((int) (2 * ButtonXScale + 0.5 * ButtonXScale - a3t.width/2), (int) (height - 2 * ButtonYScale - a3t.height/2)))
-    screen.blit(a4t, ((int) (3 * ButtonXScale + 0.5 * ButtonXScale - a4t.width/2), (int) (height - 2 * ButtonYScale - a4t.height/2)))
-    screen.blit(a5t, ((int) (0 * ButtonXScale + 0.5 * ButtonXScale - a5t.width/2), (int) (height - .75 * ButtonYScale - a5t.height/2)))
-    screen.blit(a6t, ((int) (1 * ButtonXScale + 0.5 * ButtonXScale - a6t.width/2), (int) (height - .75 * ButtonYScale - a6t.height/2)))
-    screen.blit(a7t, ((int) (2 * ButtonXScale + 0.5 * ButtonXScale - a7t.width/2), (int) (height - .75 * ButtonYScale - a7t.height/2)))
-    screen.blit(a8t, ((int) (3 * ButtonXScale + 0.5 * ButtonXScale - a8t.width/2), (int) (height - .75 * ButtonYScale - a8t.height/2)))
+    screen.blit(analogReadText, ((int) ((1*ButtonXScale/3) - analogReadText.width/2), (int) (height - 4 * ButtonYScale - analogReadText.height/2)))
+    screen.blit(analogWriteText, ((int) ((4*ButtonXScale/3) - analogWriteText.width/2), (int) (height - 4 * ButtonYScale - analogWriteText.height/2)))
+    screen.blit(digitalReadText, ((int) ((1*ButtonXScale/3) - digitalReadText.width/2), (int) (height - 2 * ButtonYScale - digitalReadText.height/2)))
+    screen.blit(pwmReadText, ((int) ((4*ButtonXScale/3) - pwmReadText.width/2), (int) (height - 2 * ButtonYScale - pwmReadText.height/2)))
 
     #Update buttons
-    d1b.update(); d2b.update(); d3b.update(); d4b.update(); d5b.update(); d6b.update(); d7b.update(); d8b.update()
-    a1b.update(); a2b.update(); a3b.update(); a4b.update(); a5b.update(); a6b.update(); a7b.update(); a8b.update()
-    homeButton.update()
+    analogReadButton.update(); analogWriteButton.update(); digitalReadButton.update(); pwmReadButton.update(); homeButton.update()
 
     #Event handlers for all of the buttons
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
-            pygame.quit()
-            sys.exit()
+            shutdown()
 
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
-                pygame.quit()
-                sys.exit()
+                shutdown()
 
-        #Digital buttons will flip-flop between 1 and 0
-        if d1b.handle_event(event):
-            demoArr[0] = not demoArr[0]
+        if analogReadButton.handle_event(event):
+            canFrame = CAN.Read.analog(0x1A3, 0)
+            if canFrame == 999:
+                flagArr[4] = 1
+                return
 
-        if d2b.handle_event(event):
-            demoArr[1] = not demoArr[1] 
-
-        if d3b.handle_event(event):
-            demoArr[2] = not demoArr[2]
-
-        if d4b.handle_event(event):
-            demoArr[3] = not demoArr[3]
-
-        if d5b.handle_event(event):
-            demoArr[4] = not demoArr[4]
-
-        if d6b.handle_event(event):
-            demoArr[5] = not demoArr[5]
-
-        if d7b.handle_event(event):
-            demoArr[6] = not demoArr[6]
-
-        if d8b.handle_event(event):
-            demoArr[7] = not demoArr[7]
-
-        #Analog buttons will increment by 0.1 from 0 to 33, and then loop. When sending or interpreting, make sure to divide by 10.
-        # encountered a float modification error when using decimals to loop.
-        if a1b.handle_event(event):
-            if demoArr[8] < 33:
-                demoArr[8] += 1
+            if canFrame != -1:
+                demoArray[0] = 3.3 * ((canFrame.data[6] << 8) + canFrame.data[7])/4096
+                print("Analog read successful")
+                print(demoArray[0])
             else:
-                demoArr[8] = 0
+                demoArray[0] = 0
 
-        if a2b.handle_event(event):
-            if demoArr[9] < 33:
-                demoArr[9] += 1
-            else:
-                demoArr[9] = 0
 
-        if a3b.handle_event(event):
-            if demoArr[10] < 33:
-                demoArr[10] += 1
-            else:
-                demoArr[10] = 0
 
-        if a4b.handle_event(event):
-            if demoArr[11] < 33:
-                demoArr[11] += 1
-            else:
-                demoArr[11] = 0
+        if analogWriteButton.handle_event(event):
+            canFrame = CAN.Write.analog(0x1A3, 0, analogValue)
+            demoArray[1] = 3.3 * analogValue/4096
+            if canFrame == 999:
+                flagArr[4] = 1
+                return
 
-        if a5b.handle_event(event):
-            if demoArr[12] < 33:
-                demoArr[12] += 1
-            else:
-                demoArr[12] = 0
+            if canFrame != -1:
+                print("Analog write successful!")
 
-        if a6b.handle_event(event):
-            if demoArr[13] < 33:
-                demoArr[13] += 1
-            else:
-                demoArr[13] = 0
+        if digitalReadButton.handle_event(event):
+            canFrame = CAN.Read.digital(0x1A3, 2)
+            if canFrame == 999:
+                flagArr[4] = 1
+                return
 
-        if a7b.handle_event(event):
-            if demoArr[14] < 33:
-                demoArr[14] += 1
-            else:
-                demoArr[14] = 0
+            if canFrame != -1:
+                print("Digital read successful!")
+                demoArray[2] = canFrame.data[7]
+                print(demoArray[2])
 
-        if a8b.handle_event(event):
-            if demoArr[15] < 33:
-                demoArr[15] += 1
-            else:
-                demoArr[15] = 0
+        if pwmReadButton.handle_event(event):
+            canFrame = CAN.Read.pwm(0x1A3, 1, 0)
+            if canFrame == 999:
+                flagArr[4] = 1
+                return
+
+            if canFrame != -1:
+                demoArray[3] = (canFrame.data[5] << 16) + (canFrame.data[6] << 8) + canFrame.data[7]
+                demoArray[4] = (canFrame.data[4]/255.0)
+                print("PWM read successful!")
+                print(demoArray[2])
+
+        #button for each one Analog read and write, digital read, PWM read (blkdigital if needed, but not now)
+        #feed analog write into analog read.
+
 
         #Home method
         if homeButton.handle_event(event):
             flagArr[7] = 0
 
     #Draw the buttons to the screen
-    d1b.draw(screen); d2b.draw(screen); d3b.draw(screen); d4b.draw(screen); d5b.draw(screen); d6b.draw(screen); d7b.draw(screen); d8b.draw(screen)
-    a1b.draw(screen); a2b.draw(screen); a3b.draw(screen); a4b.draw(screen); a5b.draw(screen); a6b.draw(screen); a7b.draw(screen); a8b.draw(screen)
+    analogReadButton.draw(screen)
+    analogWriteButton.draw(screen)
+    digitalReadButton.draw(screen)
+    pwmReadButton.draw(screen)
     homeButton.draw(screen)
     
     #Update frame buffer
     pygame.display.update()
     clock.tick(constArr[0])
 
+def shutdown2():
+    CAN.Write.pwm(0x1A3, 0, 0, 0)
+    CAN.Write.digital(0x1A3, 1, 1)
+
+    for i in range(3):
+        CAN.Raw.write(0x1A3, 1, sortMap[i], 0, 0, 0)
+
+    pygame.quit()
+    sys.exit()
+
 #End of init, start rendering
 initTime = time.perf_counter()
 if timeDebug:
     print(f"Loading time = {round((initTime - start)*1000, 2)}ms")
+
+CAN.Write.digital(0x1A3, 1, 0)
+CAN.Write.digital(0x1A3, 2, 1)
+CAN.Write.pwm(0x1A3, 0, 5000, 128)
 
 #Main Loop
 while True:
@@ -668,15 +687,47 @@ while True:
         #bootAnim.render(screen, ((int) ((width-bootAnim.width)/2), (int) ((height-bootAnim.height)/2)))
         BootScreen()
         currentTime = time.perf_counter()
-    
+
         #Check if boot animation has finished running
         if(currentTime - initTime > bootAnimLength):
             flagArr[0] = 0
-            
-        #Update frame buffer        
+
+        #Update frame buffer
         pygame.display.update()
         clock.tick(constArr[0])
-        
+
+    if cam.isOpened():
+        ret, frame = cam.read()
+        if ret and frame is not None:
+            if flagArr[8] == 0:
+                flagArr[8] = detect.init(frame, modelPath)
+
+            if not heyimsortinere:
+                crossFlag, _, dispFrame = detect.findobj(frame)
+                if crossFlag != -1:
+
+                    if crossFlag == 0:
+                        crossFlag = 1
+                    elif crossFlag == 1:
+                        crossFlag = 0
+
+                    #print(crossFlag)
+                    sort[crossFlag] = sort[crossFlag] == 0
+                    CAN.Write.digital(0x1A3, sortMap[crossFlag], sort[crossFlag])
+                    heyimsortinere = 1
+                    sortStartTime = time.perf_counter()
+                    numSorted += 1
+            else:
+                dispFrame = frame
+
+    if heyimsortinere:
+        presentTime = time.perf_counter()
+        #print(presentTime - sortStartTime)
+        if (presentTime - sortStartTime) > 10:
+            sort[crossFlag] = sort[crossFlag] == 0
+            CAN.Write.digital(0x1A3, sortMap[crossFlag], sort[crossFlag])
+            heyimsortinere = 0
+
     if(memDebugLoop):
         rss_memory = process.memory_info().rss
         print(f"Current Process Memory Usage: {rss_memory / (1024**2):.2f} MB")
