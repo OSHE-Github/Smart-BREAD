@@ -1,4 +1,4 @@
-import os, glob, json, shutil, warnings, sys, time
+import os, json, shutil, warnings, sys, time
 import multiprocessing.dummy as mp
 
 #Automatic dependency install
@@ -16,7 +16,7 @@ import numpy as np
 
 
 #Training variable definitions
-numEpochs = 100
+numEpochs = 20
 imgSize = 640
 batchSize = 16
 workerThreads = 8
@@ -27,49 +27,85 @@ timeDebug = 1
 if timeDebug:
     startTime = time.perf_counter()
 
-def main(trainData, subject):
+def collect_images(root_dir, valid_extensions):
+    found_paths = []
+    skipped_exts = set()
+    for root, _, files in os.walk(root_dir, followlinks=True):
+        for file in files:
+            ext = os.path.splitext(file)[1].lower()
+            if ext in valid_extensions:
+                found_paths.append(os.path.join(root, file))
+            elif ext and ext != ".json":
+                skipped_exts.add(ext)
+    return found_paths, skipped_exts
+
+def main(trainData, subject, bgData=""):
+    trainData = os.path.abspath(os.path.expanduser(trainData.strip('"').strip("'")))
     if not os.path.exists(trainData):
         print(f"Error: Directory '{trainData}' does not exist.")
         return
 
+    if bgData:
+        bgData = os.path.abspath(os.path.expanduser(bgData.strip('"').strip("'")))
+        if not os.path.exists(bgData):
+            print(f"Error: Background directory '{bgData}' does not exist.")
+            return
+
     #Convert Anylabeling to YOLO format
     print("\nParsing AnyLabeling JSON files and preparing data layout...")
 
-    #Yolo Directory creation
+    #Yolo Directory creation (wipe previous dataset & stale Ultralytics .cache files)
     yoloData = os.path.join(os.path.dirname(trainData), "yolo_dataset")
+    if os.path.exists(yoloData):
+        shutil.rmtree(yoloData)
+
     yoloImgDir = os.path.join(yoloData, "images", "train")
     yoloLabelDir = os.path.join(yoloData, "labels", "train")
     os.makedirs(yoloImgDir, exist_ok=True)
     os.makedirs(yoloLabelDir, exist_ok=True)
 
-    #Iterate over all supported extensions and check if images match the correct extensions
-    valid_extensions = ("*.jpg", "*.jpeg", "*.png", "*.BMP")
-    trainDataPaths = []
-    for ext in valid_extensions:
-        trainDataPaths.extend(glob.glob(os.path.join(trainData, ext)))
-        trainDataPaths.extend(glob.glob(os.path.join(trainData, ext.upper())))
+    #Recursively find all supported image files across trainData (and optional bgData)
+    valid_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
+    trainDataPaths, skipped_exts = collect_images(trainData, valid_extensions)
 
-    #Convert anylabeling JSONS to a format YOLO can use
-    def convertJsons(path):
-        global converted_count
+    if bgData and bgData != trainData:
+        bgPaths, bg_skipped = collect_images(bgData, valid_extensions)
+        trainDataPaths.extend(bgPaths)
+        skipped_exts.update(bg_skipped)
+
+    trainDataPaths = sorted(set(trainDataPaths))
+
+    print(f"Scanned '{trainData}'" + (f" and '{bgData}'" if bgData else ""))
+    print(f"Found {len(trainDataPaths)} total image files.")
+    if skipped_exts:
+        print(f"Note: Ignored non-image extensions: {sorted(skipped_exts)}")
+
+    #Pair each path with a unique index to prevent filename collisions across subfolders
+    indexedPaths = list(enumerate(trainDataPaths))
+
+    #Convert anylabeling JSONS to a format YOLO can use (including empty background images)
+    def convertJsons(item):
+        idx, path = item
+        orig_name = os.path.basename(path)
+        stem, ext = os.path.splitext(orig_name)
+        unique_stem = f"{idx:06d}_{stem}"
+        out_img_name = unique_stem + ext.lower()
+
+        #Read source image for original dimensions and verify image is valid
+        temp_img = cv2.imread(path)
+        if temp_img is None:
+            print(f"Warning: Could not read image '{path}', skipping.")
+            return (0, 0, 1)
+        imgHeight, imgWidth = temp_img.shape[:2]
+
         pathJson = os.path.splitext(path)[0] + ".json"
+        lines = []
 
-        #Only process images that have json labels
+        #Parse labels if a corresponding JSON file exists; otherwise treat as empty background
         if os.path.exists(pathJson):
-            name = os.path.basename(path)
+            with open(pathJson, "r", encoding="utf-8") as f:
+                data = json.load(f)
 
-            #Read source image for original dimensions
-            temp_img = cv2.imread(path)
-            if temp_img is None:
-                return
-            imgHeight, imgWidth = temp_img.shape[:2]
-
-            #Read JSON file for properties
-            f = open(pathJson, "r")
-            data = json.load(f)
-            f.close()
-
-            lines = []
             for shape in data.get("shapes", []):
                 if shape.get("label") == subject and shape.get("shape_type") == "rectangle":
                     points = shape.get("points", [])
@@ -77,7 +113,7 @@ def main(trainData, subject):
                         x1, y1 = points[0]
                         x2, y2 = points[1]
 
-                        # Calculate box centers and relative dimensions
+                        #Calculate box centers and relative dimensions
                         xmin, xmax = min(x1, x2), max(x1, x2)
                         ymin, ymax = min(y1, y2), max(y1, y2)
 
@@ -94,20 +130,31 @@ def main(trainData, subject):
                         #Format so YOLO can understand it: x_center y_center width height
                         lines.append(f"0 {normCenterX:.6f} {normCenterY:.6f} {normbWidth:.6f} {normbHeight:.6f}")
 
-            if len(lines) > 0:
-                #Copy assets into training workspace cleanly
-                shutil.copy(path, os.path.join(yoloImgDir, name))
+        #Copy image into training workspace cleanly (both labeled and background images)
+        shutil.copy(path, os.path.join(yoloImgDir, out_img_name))
 
-                #Save label to the workspace
-                f = open(os.path.join(yoloLabelDir, os.path.splitext(name)[0] + ".txt"), "w")
-                f.write("\n".join(lines))
-                f.close()
+        #Save label file (empty .txt file if no subjects are present)
+        with open(os.path.join(yoloLabelDir, unique_stem + ".txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+
+        if len(lines) > 0:
+            return (1, 0, 0)  # (labeled, background, skipped)
+        else:
+            return (0, 1, 0)
 
     #Multithread the json conversion for faster execution
-    p=mp.Pool(workerThreads)
-    p.map(convertJsons,trainDataPaths)
+    p = mp.Pool(workerThreads)
+    results = p.map(convertJsons, indexedPaths)
     p.close()
     p.join()
+
+    labeled_count = sum(r[0] for r in results)
+    background_count = sum(r[1] for r in results)
+    skipped_count = sum(r[2] for r in results)
+
+    print(f"Dataset ready: {labeled_count} labeled images, {background_count} background images ({labeled_count + background_count} total), {skipped_count} skipped.")
+    if background_count == 0:
+        print("WARNING: 0 background images were found! Check that your unlabeled blanks are inside the scanned folder(s).")
 
     initTime = time.perf_counter()
     if timeDebug:
@@ -115,7 +162,7 @@ def main(trainData, subject):
 
     #Agonizing YAML File formatting
     yaml_path = os.path.join(yoloData, "dataset.yaml")
-    yaml_content = f"""path: {os.path.abspath(yoloData)}
+    yaml_content = f"""path: "{yoloData}"
 train: images/train
 val: images/train  # Fallback to train for single-dataset optimization sets
 
@@ -124,9 +171,8 @@ names:
 """
 
     #Write YAML to disk
-    f = open(yaml_path, "w")
-    f.write(yaml_content.strip())
-    f.close()
+    with open(yaml_path, "w", encoding="utf-8") as f:
+        f.write(yaml_content.strip())
 
     #Initialize devices and train the model.
     print("\nInitializing Nano YOLOv8 (yolov8n.pt) edge-optimized graph...")
@@ -136,7 +182,7 @@ names:
     if torch.cuda.is_available():
         print(f"\nCUDA enabled device found: [{torch.cuda.get_device_name(0)}]")
         device = 0
-        cacheFlag = True
+        cacheFlag = Falsew
     else:
         print("\nNo CUDA enabled device found: Falling back on CPU compute...")
         device = "cpu"
@@ -174,14 +220,18 @@ names:
         print("Please check your 'runs/detect/train/weights/' directory for standard backups.")
 
 
-
 if __name__ == "__main__":
-    if argCount == 2:
+    if argCount == 3:
         trainData = sys.argv[1]
         subject = sys.argv[2]
+        bgData = sys.argv[3]
+    elif argCount == 2:
+        trainData = sys.argv[1]
+        subject = sys.argv[2]
+        bgData = ""
     else:
         trainData = input("Enter the path to the training data: ").strip()
+        bgData = input("Enter the path to background/blank images (or press Enter if inside training folder): ").strip()
         subject = input("Enter the name of the object to find: ").strip()
 
-    main(trainData, subject)
-
+    main(trainData, subject, bgData)
