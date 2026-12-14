@@ -7,7 +7,8 @@ from screenElements import drawBorders, evil_noise
 from converters import cv2topygame
 
 #Process time monitor
-timeDebug = 1
+timeDebug = 0
+debug = 0
 start = 0
 if timeDebug:
     start = time.perf_counter()
@@ -98,33 +99,24 @@ def camInit():
     global cam, ret, frame
 
     #Camera setup
-    # 1. Force the V4L2 backend so OpenCV can directly control hardware exposure
     cam = cv2.VideoCapture(4, cv2.CAP_V4L2)
 
-    # 2. Grab one frame first to start the camera hardware stream
-    cam.read()
-    time.sleep(0.1)
-
-    # 3. Switch from Auto Exposure (3) to Manual Exposure (1)
     cam.set(cv2.CAP_PROP_AUTO_EXPOSURE, 1)
-
-    cam.set(cv2.CAP_PROP_EXPOSURE, 600)      # Push exposure higher
-    cam.set(cv2.CAP_PROP_GAIN, 120)          # Boost hardware sensor gain
+    cam.set(cv2.CAP_PROP_EXPOSURE, 600)
+    cam.set(cv2.CAP_PROP_GAIN, 120)
     cam.set(cv2.CAP_PROP_BRIGHTNESS, 150)
 
-    # 5. Flush 5 frames so the new manual exposure takes effect immediately
     for _ in range(5):
         cam.read()
 
-    # Verify what the driver actually accepted
-    print("Actual Auto Exposure:", cam.get(cv2.CAP_PROP_AUTO_EXPOSURE))
-    print("Actual Exposure Value:", cam.get(cv2.CAP_PROP_EXPOSURE))
+    #Verify what the driver actually accepted
+    if debug:
+        print("Actual Auto Exposure:", cam.get(cv2.CAP_PROP_AUTO_EXPOSURE))
+        print("Actual Exposure Value:", cam.get(cv2.CAP_PROP_EXPOSURE))
 
     if(memDebug):
         rss_memory = process.memory_info().rss
         print(f"Camera started!  Memory Usage: {rss_memory / (1024**2):.2f} MB")
-
-    # ret, frame = cam.read()
 
 def graphicInit():
     #Global var init
