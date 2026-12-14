@@ -241,7 +241,6 @@ def HomeScreen(): #Screen for elements of the home screen
     cameraButton = screenElements.Button("Camera", (int) (0 + ButtonXScale/3), (int) (height - ButtonYScale - ButtonYScale/3), ButtonXScale, ButtonYScale, ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
     conveyorButton = screenElements.Button("Conveyor", (int) (width - ButtonXScale - ButtonXScale/3), (int) (height - ButtonYScale - ButtonYScale/3), ButtonXScale, ButtonYScale, ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
     infoButton = screenElements.Button("Info", (int) (width/2 - ButtonXScale/2), (int) (height - ButtonYScale - ButtonYScale/3), ButtonXScale, ButtonYScale, ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    demoButton = screenElements.Button("Demo", (int) (width/2 - ButtonXScale/2), (int) (height - 3 * ButtonYScale), ButtonXScale, ButtonYScale, ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
 
     #Changing text update
     font2 = pygame.font.SysFont('Arial', (int) (ButtonFontSize/2))
@@ -282,7 +281,6 @@ def HomeScreen(): #Screen for elements of the home screen
     cameraButton.update()
     conveyorButton.update()
     infoButton.update()
-    demoButton.update()
 
     for event in pygame.event.get(): #Handle events relating to the home screen, and only the home screen
         if event.type == pygame.QUIT:
@@ -301,13 +299,9 @@ def HomeScreen(): #Screen for elements of the home screen
         if infoButton.handle_event(event):
             flagArr[5] = 1
 
-        if demoButton.handle_event(event):
-            flagArr[7] = 1
-
     cameraButton.draw(screen)
     conveyorButton.draw(screen)
     infoButton.draw(screen)
-    demoButton.draw(screen)
 
     #Update frame buffer
     pygame.display.update()
@@ -542,117 +536,6 @@ def InfoScreen():
     pygame.display.update()
     clock.tick(constArr[0])
 
-demoArray = array.array("f", [0, 0, 0, 0, 0]) # analog read, analog write, digital read, pwm read
-def DemoScreen():
-    global flagArr, demoArray
-    global numSorted
-    analogValue = 2048
-    smallfontSize = int(ButtonFontSize/2)
-
-    #Draw background elements
-    screen.fill(BG_COLOR)
-
-    #Define text to display
-    font = pygame.font.SysFont('Arial', (int) (ButtonFontSize/2))
-    analogReadText = font.render(f"{round(demoArray[0], 2)}V", True, BORDER_COLOR)
-    analogWriteText = font.render(f"{round(demoArray[1], 2)}V", True, BORDER_COLOR)
-    digitalReadText = font.render(f"{round(demoArray[2])}", True, BORDER_COLOR)
-    pwmReadText = font.render(f"Frequency: {round(demoArray[3])}Hz \nDuty cycle: {round(100.0*demoArray[4])}%", True, BORDER_COLOR)
-
-    #Draw buttons# 
-    analogReadButton = screenElements.Button("Read Analog", (int) (1*ButtonXScale/3), (int) (height - 3 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.66), smallfontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    analogWriteButton = screenElements.Button("Write Analog", (int) (4*ButtonXScale/3), (int) (height - 3 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.66), smallfontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-
-    digitalReadButton = screenElements.Button("Read Digital", (int) (1*ButtonXScale/3), (int) (height - 1 * ButtonYScale), ButtonXScale * 0.75, (int) (ButtonYScale*0.66), smallfontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-    pwmReadButton = screenElements.Button("Read PWM", (int) (4*ButtonXScale/3), (int) (height -  1 * ButtonYScale), ButtonXScale, (int) (ButtonYScale*0.66), ButtonFontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-
-    homeButton = screenElements.Button("Home", (int) (width/2 - ButtonXScale), (int) (height - 5 * ButtonYScale), 2*ButtonXScale, ButtonYScale/4, smallfontSize, WHITE, NORMAL_COLOR, PRESS_COLOR, HOVER_COLOR)
-
-    #Draw changing text onscreen
-    screen.blit(analogReadText, ((int) ((1*ButtonXScale/3) - analogReadText.width/2), (int) (height - 4 * ButtonYScale - analogReadText.height/2)))
-    screen.blit(analogWriteText, ((int) ((4*ButtonXScale/3) - analogWriteText.width/2), (int) (height - 4 * ButtonYScale - analogWriteText.height/2)))
-    screen.blit(digitalReadText, ((int) ((1*ButtonXScale/3) - digitalReadText.width/2), (int) (height - 2 * ButtonYScale - digitalReadText.height/2)))
-    screen.blit(pwmReadText, ((int) ((4*ButtonXScale/3) - pwmReadText.width/2), (int) (height - 2 * ButtonYScale - pwmReadText.height/2)))
-
-    #Update buttons
-    analogReadButton.update(); analogWriteButton.update(); digitalReadButton.update(); pwmReadButton.update(); homeButton.update()
-
-    #Event handlers for all of the buttons
-    for event in pygame.event.get():
-        if event.type == pygame.QUIT:
-            shutdown()
-
-        if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_ESCAPE:
-                shutdown()
-
-        if analogReadButton.handle_event(event):
-            canFrame = CAN.Read.analog(0x1A3, 0)
-            if canFrame == 999:
-                flagArr[4] = 1
-                return
-
-            if canFrame != -1:
-                demoArray[0] = 3.3 * ((canFrame.data[6] << 8) + canFrame.data[7])/4096
-                print("Analog read successful")
-                print(demoArray[0])
-            else:
-                demoArray[0] = 0
-
-
-
-        if analogWriteButton.handle_event(event):
-            canFrame = CAN.Write.analog(0x1A3, 0, analogValue)
-            demoArray[1] = 3.3 * analogValue/4096
-            if canFrame == 999:
-                flagArr[4] = 1
-                return
-
-            if canFrame != -1:
-                print("Analog write successful!")
-
-        if digitalReadButton.handle_event(event):
-            canFrame = CAN.Read.digital(0x1A3, 2)
-            if canFrame == 999:
-                flagArr[4] = 1
-                return
-
-            if canFrame != -1:
-                print("Digital read successful!")
-                demoArray[2] = canFrame.data[7]
-                print(demoArray[2])
-
-        if pwmReadButton.handle_event(event):
-            canFrame = CAN.Read.pwm(0x1A3, 1, 0)
-            if canFrame == 999:
-                flagArr[4] = 1
-                return
-
-            if canFrame != -1:
-                demoArray[3] = (canFrame.data[5] << 16) + (canFrame.data[6] << 8) + canFrame.data[7]
-                demoArray[4] = (canFrame.data[4]/255.0)
-                print("PWM read successful!")
-                print(demoArray[2])
-
-        #button for each one Analog read and write, digital read, PWM read (blkdigital if needed, but not now)
-        #feed analog write into analog read.
-
-
-        #Home method
-        if homeButton.handle_event(event):
-            flagArr[7] = 0
-
-    #Draw the buttons to the screen
-    analogReadButton.draw(screen)
-    analogWriteButton.draw(screen)
-    digitalReadButton.draw(screen)
-    pwmReadButton.draw(screen)
-    homeButton.draw(screen)
-    
-    #Update frame buffer
-    pygame.display.update()
-    clock.tick(constArr[0])
-
 def shutdown2():
     CAN.Write.pwm(0x1A3, 0, 0, 0)
     CAN.Write.digital(0x1A3, 1, 1)
@@ -746,11 +629,6 @@ while True:
     #Info screen rendering
     if(flagArr[5]):
         InfoScreen()
-        continue
-
-    #Demo screen rendering
-    if(flagArr[7]):
-        DemoScreen()
         continue
 
     #Home screen rendering
