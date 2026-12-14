@@ -14,6 +14,7 @@ import torch, cv2
 from ultralytics import YOLO
 import numpy as np
 
+os.makedirs("models", exist_ok=True)
 
 #Training variable definitions
 numEpochs = 20
