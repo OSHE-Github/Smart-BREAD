@@ -13,7 +13,17 @@ Technological University.
 **Project state: functional prototype (Fall 2026).** Prototype conveyor belt system function and able to interact with HMI over BREAD.
 
 ## Methodology
-For the prototype stage of Smart BREAD, the primary design focus revolved around low cost for a first revision. Mechanically, the design for the conveyor frames was driven by the available material from **[Electric Wheelchair](https://oshe.io/projects/electric-wheelchair/)**. Constructing the modules from 80-20 also allowed quick adjustment and a robust initial prototype. The I/O slices were also designed to be interchangeable with each other physically to reduce costs. The HMI was designed to be both easy to replicate, and also easy to navigate by maintaining consistent positions of major navigation buttons.
+For the prototype stage of Smart BREAD, the primary design focus revolved around low cost for a first revision. Mechanically, the design for the conveyor frames was driven by the available material from **[Electric Wheelchair](https://oshe.io/projects/electric-wheelchair/)**. Constructing the modules from 80-20 also allowed quick adjustment and a robust initial prototype. The I/O slices were also designed to be interchangeable with each other physically to reduce costs. The HMI was designed to be both easy to replicate, and also easy to navigate by maintaining consistent positions of major navigation buttons. Due to lack of space and materials we are focusing on a smaller scale than what we hope it can expand to. Some of our design decisions lend themselves to that but we are striving to keep the design robust enough to stave off structural issues when it is scaled.
+
+### Design Decisions
+#### Switching From Nano to Pico
+During the designing of our PCBs we chose to switch from Arduino Nanos to Raspberry Pi Pico 2s while this might seem overkill we did it for a few reasons. Firstly, the faster clock speed was useful for the processing we were doing and made the system more compatable with microstepping for smoother stepper motion. Second, we had to make a choice because the nano ran out of pins, and while there were some potential solutions it just didn't make sense to build in a MUX for I/O switching when changing the boad solved other issues as well. This change did not come without problems, our architechture was built for 5V so the 3.3V pico caused us to have to add a level shifter and make other edits.
+
+#### Roller Design Evolution
+The rollers for each module underwent the most significant design change on the mechanical side. Initially, they were to be 3D printed to cut down on assembly time but it was found that printing them would take a significant amount of time and filament so the design for the rollers was changed. The design that was settled upon as shown throughout the documentation here, utilizes cut PVC pipe and 3D printed end caps to secure a roller to any given shaft on our conveyor belt.
+
+#### Changing From DC to Stepper Motors
+Out initial plan was to use a large DC motor for the main driver of our conveyor. In retrospect this wasn't the greatest choice as both servos and steppers offer more advantages in this application but we were working with what we had. However, these motors ended up beeing too fast for our application and slowing them down left us with too little torque to keep them direct driven and we did not necessarily have the hardware to gear them down. This led to the discovery of large stepper motors that we overlooked before. We quickly made the switch and had a better design overall as a result.
 
 ## Instructions
 Project bills of materials are located in ![Bills of Materials](/Documents/Bills%20of%20Materials)
