@@ -76,7 +76,32 @@
           "width": 0.0
         }
       ],
-      "drc_exclusions": [],
+      "drc_exclusions": [
+        [
+          "lib_footprint_mismatch|121669500|82423000|13119cf2-e253-4334-aa89-bf88cee8905d|00000000-0000-0000-0000-000000000000",
+          ""
+        ],
+        [
+          "silk_edge_clearance|110841000|55581000|d904a112-e838-44c4-ba5f-e0091c592bcc|6a9ae4e0-86ef-46c9-a0ca-1a459aebc510",
+          ""
+        ],
+        [
+          "silk_edge_clearance|110841000|55581000|d904a112-e838-44c4-ba5f-e0091c592bcc|a7345f22-f613-4a8a-b0dc-9c212d0b5b4b",
+          ""
+        ],
+        [
+          "silk_edge_clearance|121061000|55581000|d904a112-e838-44c4-ba5f-e0091c592bcc|bfb5bddd-0b93-4f97-ab3a-85dff3f9f20c",
+          ""
+        ],
+        [
+          "silk_edge_clearance|134117000|55699000|d904a112-e838-44c4-ba5f-e0091c592bcc|91558fbd-1ac6-40a4-9714-ad6a75aca9c5",
+          ""
+        ],
+        [
+          "silk_edge_clearance|187337000|55699000|d904a112-e838-44c4-ba5f-e0091c592bcc|6f60ff44-950b-4c7e-b4d3-76f0d319acc3",
+          ""
+        ]
+      ],
       "meta": {
         "version": 2
       },
@@ -179,6 +204,7 @@
         {
           "td_allow_use_two_tracks": true,
           "td_curve_segcount": 0,
+          "td_enabled": false,
           "td_height_ratio": 1.0,
           "td_length_ratio": 0.5,
           "td_maxheight": 2.0,
@@ -190,6 +216,7 @@
         {
           "td_allow_use_two_tracks": true,
           "td_curve_segcount": 0,
+          "td_enabled": false,
           "td_height_ratio": 1.0,
           "td_length_ratio": 0.5,
           "td_maxheight": 2.0,
@@ -201,6 +228,7 @@
         {
           "td_allow_use_two_tracks": true,
           "td_curve_segcount": 0,
+          "td_enabled": false,
           "td_height_ratio": 1.0,
           "td_length_ratio": 0.5,
           "td_maxheight": 2.0,
@@ -536,8 +564,8 @@
     "meta": {
       "version": 5
     },
-    "net_colors": null,
-    "netclass_assignments": null,
+    "net_colors": {},
+    "netclass_assignments": {},
     "netclass_patterns": []
   },
   "pcbnew": {
@@ -668,7 +696,7 @@
         "uuid": "7f913798-a7fb-4519-b930-d05e163d3032"
       }
     ],
-    "used_designators": "#PWR3-6,#PWR12,#PWR14-18,#PWR20-23,#PWR27-37,#PWR39-59,#PWR64-66,Y2,A1-2,C1,C3-17,CN1-2,Q1,F1,U1-8,J2,R2-7,R15-17,RN1,RN3,SW1",
+    "used_designators": "#PWR3-5,#PWR14-18,#PWR20-23,#PWR27-37,#PWR39-59,#PWR64-66,A1-2,C1,C3-17,CN1-2,F1,J2,R3-7,R15-17,RN1,RN3,SW1,U1-7,Y2",
     "variants": []
   },
   "sheets": [

@@ -1,7 +1,7 @@
 ﻿Designator,Footprint,Quantity,Value,LCSC Part #
 "A1, A2, A3, A4",Pololu_Breakout-16_15.2x20.3mm,4,Pololu_Breakout_DRV8825,
 A6,RaspberryPi_Pico_Common_Unspecified,1,RaspberryPi_Pico,
-"C1, C2, C3, C4",CP_Radial_D8.0mm_P3.50mm,4,100 µF,
+"C1, C2, C3, C4",CP_Radial_D8.0mm_P3.50mm,4,100 uF,
 "J1, J2, J3, J4",JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical,4,Conn_01x04_Socket,
 J5,TerminalBlock_TE_282834-2_1x02_P2.54mm_Horizontal,1,Motor_Supply,
 J6,TerminalBlock_TE_282834-2_1x02_P2.54mm_Horizontal,1,Logic_Supply,
