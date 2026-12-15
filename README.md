@@ -1,10 +1,7 @@
 # Smart BREAD
 
-
-
 <div align="center">
-Project IMage here
-
+ <img src="/Images/20261111_185119.jpg" alt="Smart BREAD System">
 </div>
 
 ## Summary
