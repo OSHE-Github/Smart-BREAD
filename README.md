@@ -19,7 +19,9 @@ Technological University.
 For the prototype stage of Smart BREAD, the primary design focus revolved around low cost for a first revision. Mechanically, the design for the conveyor frames was driven by the available material from **[Electric Wheelchair](https://oshe.io/projects/electric-wheelchair/)**. Constructing the modules from 80-20 also allowed quick adjustment and a robust initial prototype. The I/O slices were also designed to be interchangeable with each other physically to reduce costs. The HMI was designed to be both easy to replicate, and also easy to navigate by maintaining consistent positions of major navigation buttons.
 
 ## Instructions
+Project bills of materials are located in ![Bills of Materials](/Documents/Bills%20of%20Materials)
 
+Project assembly instructions are located in ![Assembly Instructions](/Documents/Assembly%20Instructions)
 
 ## Team
 
@@ -27,14 +29,15 @@ For the prototype stage of Smart BREAD, the primary design focus revolved around
 
 
 ## Project Sponsors
+<img src="/Images/lmr_logo.png" alt="LMR Consulting" width="320">
 
-Insert image of LMG Consulting here
-
+Thank you to **LMR Consulting** for donating parts for our use. We would not have been able to do what we did without you.
 
 ---
 
 ## License
-
+All hardware licensing is located in detail in ![LICENSE-HARDWARE](/LICENSE-HARDWARE)
+All software licensing is located in detail in ![LICENSE-SOFTWARE](/LICENSE-SOFTWARE)
 
 ---
 *Developed under the Michigan Technological University Open Source Hardware Enterprise ([oshe.io](https://oshe.io)).*
